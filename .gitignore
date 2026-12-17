@@ -11,3 +11,6 @@ __pycache__/
 
 # Claude Code scheduler lock (machine-local, holds a live PID)
 .claude/scheduled_tasks.lock
+
+# git worktrees live here (ephemeral, per-branch)
+.worktrees/
