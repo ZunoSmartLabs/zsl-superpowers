@@ -38,7 +38,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 SLASH_COMMAND_OUTPUT_MARKERS = (
@@ -315,13 +315,16 @@ def window_for(hours: float, day: date | None) -> tuple[datetime, datetime, floa
     """The UTC window: a trailing `hours` from now, or one local calendar day.
 
     `--hours 24` at 10:40 covers 10:40 yesterday to 10:40 today, which is not
-    "what did I do on Tuesday"; `--day` anchors on local midnight instead.
+    "what did I do on Tuesday"; `--day` anchors on local midnight instead. The
+    day ends at the next local midnight, not 24 hours on, so a daylight-saving
+    day is 23 or 25 hours long.
     """
     if day is None:
-        end = datetime.now(timezone.utc)
+        end = datetime.now(UTC)
         return end - timedelta(hours=hours), end, hours
-    start = datetime.combine(day, time.min).astimezone()
-    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc), 24.0
+    start = datetime.combine(day, time.min).astimezone(UTC)
+    end = datetime.combine(day + timedelta(days=1), time.min).astimezone(UTC)
+    return start, end, (end - start).total_seconds() / 3600
 
 
 def collect(args: argparse.Namespace) -> dict:

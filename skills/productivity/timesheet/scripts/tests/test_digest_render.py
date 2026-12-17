@@ -9,9 +9,12 @@ eyeballing model gets wrong the old prose way.
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "digest_sessions.py"
@@ -191,26 +194,53 @@ def test_pasted_output_never_switches_customer():
     assert [b["customer"] for b in projects[0]["blocks"]] == ["SeenSafety"]
 
 
-def test_day_window_fails_the_prose_way():
-    # "--hours 24" run at 10:40 spans 10:40 yesterday to 10:40 today; the day
-    # the user asked about is midnight to midnight, local.
-    import datetime as dt
-
+@contextmanager
+def _tz(name: str) -> Iterator[None]:
     old_tz = os.environ.get("TZ")
-    os.environ["TZ"] = "Pacific/Auckland"
+    os.environ["TZ"] = name
     time.tzset()
     try:
-        start, end, hours = ds.window_for(12.0, dt.date(2026, 9, 16))
+        yield
     finally:
         if old_tz is None:
             os.environ.pop("TZ", None)
         else:
             os.environ["TZ"] = old_tz
         time.tzset()
+
+
+def test_day_window_fails_the_prose_way():
+    # "--hours 24" run at 10:40 spans 10:40 yesterday to 10:40 today; the day
+    # the user asked about is midnight to midnight, local.
+    with _tz("Pacific/Auckland"):
+        start, end, hours = ds.window_for(12.0, dt.date(2026, 9, 16))
     assert start.isoformat() == "2026-09-15T12:00:00+00:00"  # NZST is UTC+12
     assert end.isoformat() == "2026-09-16T12:00:00+00:00"
     assert hours == 24.0
     assert ds.fmt_window_phrase(hours, "2026-09-16") == "16 September 2026"
+
+
+def test_day_window_on_spring_forward_is_23_hours():
+    # NZ clocks jump 02:00 NZST → 03:00 NZDT on 27 Sep 2026. Adding 24 hours to
+    # local midnight runs the day to 01:00 on the 28th and pulls an hour of the
+    # next day's work in; the day ends at the next local midnight instead.
+    with _tz("Pacific/Auckland"):
+        start, end, hours = ds.window_for(12.0, dt.date(2026, 9, 27))
+        header = ds.fmt_window_header({"window_start": start.isoformat(), "window_end": end.isoformat()})
+    assert start.isoformat() == "2026-09-26T12:00:00+00:00"  # midnight NZST, UTC+12
+    assert end.isoformat() == "2026-09-27T11:00:00+00:00"  # midnight NZDT, UTC+13
+    assert hours == 23.0
+    assert header == "_2026-09-27 00:00 → 00:00 NZDT_"
+
+
+def test_day_window_on_fall_back_is_25_hours():
+    # NZ clocks fall back 03:00 NZDT → 02:00 NZST on 4 Apr 2027: the day is 25 hours
+    # long, and adding 24 hours would stop at 23:00 and drop the last hour.
+    with _tz("Pacific/Auckland"):
+        start, end, hours = ds.window_for(12.0, dt.date(2027, 4, 4))
+    assert start.isoformat() == "2027-04-03T11:00:00+00:00"  # midnight NZDT, UTC+13
+    assert end.isoformat() == "2027-04-04T12:00:00+00:00"  # midnight NZST, UTC+12
+    assert hours == 25.0
 
 
 def test_trailing_window_keeps_its_phrase():
